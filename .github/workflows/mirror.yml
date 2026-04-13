@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: "Download URL"
         required: true
 
 jobs:
@@ -13,7 +12,7 @@ jobs:
 
     steps:
       - name: Install tools
-        run: sudo apt update && sudo apt install axel -y
+        run: sudo apt update && sudo apt install wget -y
 
       - name: Setup SSH
         run: |
@@ -22,23 +21,30 @@ jobs:
           chmod 600 ~/.ssh/id_rsa
           ssh-keyscan -H ${{ secrets.SERVER_IP }} >> ~/.ssh/known_hosts
 
-      - name: Parse file + device
+      - name: Parse filename + device (FIXED)
         id: parse
         run: |
           URL="${{ github.event.inputs.url }}"
-          FILE=$(basename "$URL")
-          DEVICE=$(echo "$URL" | awk -F'/' '{print $(NF-2)}')
+
+          # 🔥 FIX filename
+          FILE=$(echo "$URL" | sed 's/\/download$//' | awk -F'/' '{print $NF}')
+
+          # 🔥 FIX device
+          DEVICE=$(echo "$URL" | awk -F'/' '{for(i=1;i<=NF;i++) if($i=="files") print $(i+2)}')
 
           echo "file=$FILE" >> $GITHUB_OUTPUT
           echo "device=$DEVICE" >> $GITHUB_OUTPUT
 
-      - name: Download (FAST)
+      - name: Download (STABLE + FAST)
         run: |
-          axel -n 16 "${{ github.event.inputs.url }}" -o "${{ steps.parse.outputs.file }}"
+          wget -c --tries=10 --timeout=30 \
+          -O "${{ steps.parse.outputs.file }}" \
+          "${{ github.event.inputs.url }}"
 
       - name: Upload to VPS
         run: |
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} "mkdir -p /var/www/files/${{ steps.parse.outputs.device }}"
+          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} \
+          "mkdir -p /var/www/files/${{ steps.parse.outputs.device }}"
 
           scp "${{ steps.parse.outputs.file }}" \
           ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}:/var/www/files/${{ steps.parse.outputs.device }}/
