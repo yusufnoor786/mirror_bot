@@ -1,0 +1,47 @@
+name: Mirror Download
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Download URL"
+        required: true
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install tools
+        run: sudo apt update && sudo apt install axel -y
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -H ${{ secrets.SERVER_IP }} >> ~/.ssh/known_hosts
+
+      - name: Parse file + device
+        id: parse
+        run: |
+          URL="${{ github.event.inputs.url }}"
+          FILE=$(basename "$URL")
+          DEVICE=$(echo "$URL" | awk -F'/' '{print $(NF-2)}')
+
+          echo "file=$FILE" >> $GITHUB_OUTPUT
+          echo "device=$DEVICE" >> $GITHUB_OUTPUT
+
+      - name: Download (FAST)
+        run: |
+          axel -n 16 "${{ github.event.inputs.url }}" -o "${{ steps.parse.outputs.file }}"
+
+      - name: Upload to VPS
+        run: |
+          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }} "mkdir -p /var/www/files/${{ steps.parse.outputs.device }}"
+
+          scp "${{ steps.parse.outputs.file }}" \
+          ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_IP }}:/var/www/files/${{ steps.parse.outputs.device }}/
+
+      - name: Done
+        run: echo "Upload complete"
